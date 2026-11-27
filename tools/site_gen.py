@@ -16,7 +16,7 @@ from pathlib import Path
 from sigma.data import mitre_attack
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO = "https://github.com/estul-lachin/uig-detections"
+REPO = "https://github.com/estul-lachin/detections"
 SITE = "https://uig.me/detections"
 LEVELS = ["critical", "high", "medium", "low", "informational"]
 TACTIC_ORDER = ["reconnaissance", "resource-development", "initial-access", "execution", "persistence",
@@ -270,7 +270,7 @@ def render_index(rules, results, hits=None, soar=None):
 <h2>Rules</h2>
 <ul class="rules">{"".join(cards)}</ul>
 <p class="meta">Honeypot #2, a real Debian server, is watched by Wazuh XML rules outside this pipeline:
-  <a href="https://github.com/estul-lachin/uig-honeypot/tree/main/hp2">the rules and how each was verified</a>,
+  <a href="https://github.com/estul-lachin/honeypot/tree/main/hp2">the rules and how each was verified</a>,
   and the intrusion that led to most of them, <a href="https://uig.me/writing/inc-001/">INC-001</a>.</p>
 """
     return page("Detection-as-code · Estul Lachin", body, 0,
