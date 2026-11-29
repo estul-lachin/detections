@@ -368,6 +368,12 @@ def sentinel_rule(rf):
 # a query period of two days or more for rules that run hourly or less often, and this one runs every
 # 5 minutes; the botnets come back daily, and over the first days a 14-day window lowered the same alerts.
 # A file or signature unseen for 47 hours counts as new again.
+#
+# KEEP_HIGH rules are the exception (CR-01 (c), 2026-11-29): their High alerts always make a High incident,
+# new or not. telnet_exploit_attempt is CVE-2026-24061, on CISA's KEV list: an attempt to log in as root
+# without a password. It often leaves no file, and Cowrie raises it without any Suricata signature, so
+# novelty alone made 5 of its first 6 incidents (2026-11-16..25) Medium.
+KEEP_HIGH = ("telnet_exploit_attempt",)
 INCIDENT_RULE_ID = "5d0f8f8e-4c1a-4f0e-9a51-6b7e2c9d3a10"
 INCIDENT_FREQUENCY, INCIDENT_WINDOW = "PT5M", "5m"
 KNOWN_PERIOD, KNOWN_WINDOW, NOVEL_WINDOW = "PT47H", "47h", "2h"
@@ -394,8 +400,15 @@ def novelty_query(rules):
 
 def incident_per_ip_rule(rules):
     ids = ", ".join(f'"{rf.main["id"]}"' for rf in rules)
+    keep = [rf for rf in rules if rf.name in KEEP_HIGH]
+    missing = set(KEEP_HIGH) - {rf.name for rf in keep}
+    if missing:
+        raise BuildError(f"KEEP_HIGH names no rule: {', '.join(sorted(missing))}")
+    keep_ids = ", ".join(f'"{rf.main["id"]}"' for rf in keep)
     query = f"""// The detection rules' alerts ingested since the last run (see tools/build.py)
 let rules = dynamic([{ids}]);
+// High alerts of these rules always make a High incident (see tools/build.py: KEEP_HIGH)
+let keepHigh = dynamic([{keep_ids}]);
 // Files and exploit signatures this IP was the first to bring (see tools/build.py: Severity)
 {novelty_query(rules)}SecurityAlert
 | where ingestion_time() > ago({INCIDENT_WINDOW}) and ingestion_time() <= now()
@@ -403,17 +416,20 @@ let rules = dynamic([{ids}]);
 | mv-expand e = todynamic(Entities) | where tostring(e.Type) == "ip"
 | extend src_ip = tostring(e.Address), Rule = tostring(split(AlertName, " from ")[0]),
     Sev = case(AlertSeverity == "High", 3, AlertSeverity == "Medium", 2, AlertSeverity == "Low", 1, 0)
+| extend Keep = iff(AlertSeverity == "High" and tostring(split(AlertType, "_")[1]) in (keepHigh), Rule, "")
 | mv-expand Tactic = split(Tactics, ",") to typeof(string)
 | mv-expand Technique = iff(isempty(Techniques), dynamic([""]), todynamic(Techniques)) to typeof(string)
 | summarize Sev = max(Sev), Rules = make_set(Rule), TacticSet = make_set_if(trim(" ", Tactic), trim(" ", Tactic) !in ("", "Unknown")),
     TechniqueSet = make_set_if(Technique, isnotempty(Technique)), Alerts = dcount(SystemAlertId),
+    KeepRules = make_set_if(Keep, isnotempty(Keep)),
     FirstSeen = min(StartTime), LastSeen = max(EndTime) by src_ip
 | join kind=leftouter novel on src_ip
-| extend New = coalesce(array_length(Novel), 0) > 0
+| extend New = coalesce(array_length(Novel), 0) > 0, Kept = array_length(KeepRules) > 0
 | extend Triage = case(Sev == 3 and New, strcat("New: ", strcat_array(array_sort_asc(Novel), ", "), "."),
+        Sev == 3 and Kept, strcat("High regardless of novelty: ", strcat_array(array_sort_asc(KeepRules), ", "), "."),
         Sev == 3, "High rule, Medium incident: every file and exploit signature from this IP was already seen in the last {KNOWN_WINDOW}.",
         ""),
-    Sev = iff(Sev == 3 and not(New), 2, Sev)
+    Sev = iff(Sev == 3 and not(New) and not(Kept), 2, Sev)
 | extend Severity = case(Sev == 3, "High", Sev == 2, "Medium", Sev == 1, "Low", "Informational"),
     RuleList = strcat_array(array_sort_asc(Rules), ", "), TacticList = strcat_array(TacticSet, ","),
     Techniques = tostring(TechniqueSet)

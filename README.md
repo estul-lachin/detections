@@ -91,6 +91,10 @@ After changing `tools/sigma_eval.py`, copy it to uig-honeypot's `vps/sigma_eval.
    days or more); otherwise a High alert makes a Medium incident. The alert description says which
    ("New: file 01ba4719c80b.") or why it was lowered. Replayed on those days, High went from 26-34 attackers
    a day to 0-4.
+   One exception, `KEEP_HIGH` in `build.py`: a High alert from *Telnet Login Bypass Attempt* (CVE-2026-24061,
+   on CISA's KEV list) always makes a High incident. That attempt often brings no file and no Suricata
+   signature, so the novelty check made 5 of its first 6 incidents Medium. Replayed over the 14 days to
+   2026-11-29, the change raised exactly those 3 IPs to High and left the other 650 as they were.
    A correlation across Cowrie and Suricata is the exception: the two halves come from separate shippers
    and can land in different runs, so it reads the whole two-hour query period (up to `now()`) and keeps only
    the groups with at least one event ingested since the previous run.
